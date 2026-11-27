@@ -78,18 +78,20 @@ workflow DECONVOLUTION {
     }
     SPLIT_BAM_SINTO(mapped_reads)
 
+    // A pool with one donor BAM emits a single Path, not a List. Calling .collect on a Path
+    // iterates its directory components (lustre, scratch124, ...), so wrap it in a list first.
     donor_bams = SPLIT_BAM_SINTO.out.donor_bams.flatMap { val, paths ->
-      paths.collect { p -> tuple(p.simpleName, p) } }
+      (paths instanceof List ? paths : [paths]).collect { p -> tuple(p.simpleName, p) } }
     INDEX_SPLIT_BAM(donor_bams)
     fullBam_ch = INDEX_SPLIT_BAM.out.donor_bams
 
     donor_supplementary_bams = SPLIT_BAM_SINTO.out.donor_supplementary_bams.flatMap { val, paths ->
-      paths.collect { p -> tuple(p.simpleName, p) } }
+      (paths instanceof List ? paths : [paths]).collect { p -> tuple(p.simpleName, p) } }
     INDEX_SPLIT_BAM_SUPPLEMENTARY(donor_supplementary_bams)
     supplementaryBam_ch = INDEX_SPLIT_BAM_SUPPLEMENTARY.out.donor_bams
 
     donor_nosupplementary_bams = SPLIT_BAM_SINTO.out.donor_nosupplementary_bams.flatMap { val, paths ->
-      paths.collect { p -> tuple(p.simpleName, p) } }
+      (paths instanceof List ? paths : [paths]).collect { p -> tuple(p.simpleName, p) } }
     INDEX_SPLIT_BAM_NOSUPPLEMENTARY(donor_nosupplementary_bams)
     nosupplementaryBam_ch = INDEX_SPLIT_BAM_NOSUPPLEMENTARY.out.donor_bams
     if (params.run_gtcheck== 'TRUE' || params.run_barcode_check == 'TRUE') {
