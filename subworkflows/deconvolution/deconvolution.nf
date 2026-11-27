@@ -10,17 +10,28 @@ workflow DECONVOLUTION {
   main:
     Channel.empty().set { ch_versions }
     if (mapped_reads == 'independent workflow') {
-    Channel
-      .fromPath(params.input_samples_path)
-      .splitCsv(sep: ',', header: true)
-      //.filter { it -> !(it.sample_id in excluded_samples_list) }
-      .map { it ->
-        def sample_id = it.sample_id
-        def bam_path = "${params.results_output}qc/mapped/${sample_id}.mapped.realcells_only.bam"
-        def bai_path = "${params.results_output}qc/mapped/${sample_id}.mapped.realcells_only.bam.bai"
-        [sample_id, bam_path, bai_path]
+      def samplesheet_header = file(params.input_samples_path).readLines()[0].split(',') as List
+      if ('mapped_bam' in samplesheet_header) {
+        // User-supplied BAMs are used as given. Deconvolution expects the full mapped BAM
+        // (with supplementary alignments); the per-donor .nosupplementary BAMs are made here.
+        Channel
+          .fromPath(params.input_samples_path)
+          .splitCsv(sep: ',', header: true)
+          .map { it -> [it.sample_id, it.mapped_bam, it.mapped_bam + ".bai"] }
+          .set { mapped_reads }
+      } else {
+        Channel
+          .fromPath(params.input_samples_path)
+          .splitCsv(sep: ',', header: true)
+          //.filter { it -> !(it.sample_id in excluded_samples_list) }
+          .map { it ->
+            def sample_id = it.sample_id
+            def bam_path = "${params.results_output}qc/mapped/${sample_id}.mapped.realcells_only.bam"
+            def bai_path = "${params.results_output}qc/mapped/${sample_id}.mapped.realcells_only.bam.bai"
+            [sample_id, bam_path, bai_path]
+          }
+          .set { mapped_reads }
       }
-      .set { mapped_reads }
     }
 
     Channel
