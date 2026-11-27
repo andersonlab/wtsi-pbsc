@@ -41,14 +41,16 @@ assert params.run_mode in ['with_quant', 'pre_quant'] : "ERROR: params.run_mode 
 
 workflow full{
   BAM_PROCESSING()
-  mapped_reads=BAM_PROCESSING.out.mapped_reads
+  // IsoQuant always gets BAMs without supplementary alignments.
+  isoquant_input=BAM_PROCESSING.out.nosupplementary_reads
   if (params.run_deconvolution == 'TRUE') {
-    DECONVOLUTION(mapped_reads)
-    mapped_reads=DECONVOLUTION.out.fullBam_ch
+    // Deconvolution/splitting uses the full BAM; IsoQuant gets the per-donor no-supplementary BAMs.
+    DECONVOLUTION(BAM_PROCESSING.out.mapped_reads)
+    isoquant_input=DECONVOLUTION.out.nosupplementaryBam_ch
   }
-  mapped_reads.view()
-  if (params.run_mode == 'with_quant'){ 
-    ISOQUANT_TWOPASS_WF(mapped_reads)
+  isoquant_input.view()
+  if (params.run_mode == 'with_quant'){
+    ISOQUANT_TWOPASS_WF(isoquant_input)
   }
 }
 

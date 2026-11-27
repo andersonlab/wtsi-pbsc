@@ -29,7 +29,9 @@ workflow DECONVOLUTION {
       .map { it -> [it.sample_id, it.nr_samples_multiplexed] } // Create a tuple with bam_path and sample_id
       .set { sampleNames_nrDons }
 
-    // Only perform deconvolution on samples that are more than 1 donor.
+    // Multi-donor pools are deconvolved with cellsnp + vireo. Single-donor pools get a
+    // mock vireo result (all barcodes -> <sample>_donor0). Both then go through the
+    // same SPLIT_BAM_SINTO / INDEX_SPLIT_BAM steps, so outputs are named and tagged identically.
     combined_ch_deconv =  mapped_reads.combine(sampleNames_nrDons, by: 0)
     combined_ch_deconv.filter { experiment, bam, bai, npooled -> npooled == '1' }.map { experiment, bam, bai, _ -> [experiment, bam, bai] }.set{not_for_deconv}
     combined_ch_deconv.filter { experiment, bam, bai, npooled -> npooled != '1' }.map { experiment, bam, bai, _ -> [experiment, bam, bai] }.set{for_deconv}
@@ -40,7 +42,13 @@ workflow DECONVOLUTION {
 
     sampleNames_cellsnp_nrDons = CELLSNP.out.combine(sampleNames_nrDons, by: 0)
     VIREO(sampleNames_cellsnp_nrDons)
-    mapped_reads = mapped_reads.combine(VIREO.out.barcode_list, by: 0)
+
+    MPILEUP_ND(not_for_deconv, params.genome_fasta_f)
+    SUBSET_VCF_ND(MPILEUP_ND.out, params.subset_regions_bed)
+    MOKING_VIREO(SUBSET_VCF_ND.out)
+
+    all_barcode_lists = VIREO.out.barcode_list.mix(MOKING_VIREO.out.barcode_list)
+    mapped_reads = mapped_reads.combine(all_barcode_lists, by: 0)
     if (params.vireo_check=="TRUE"){
         CHECK_VIREO(VIREO.out.vireo_results)
         CHECK_VIREO.out.check_res
@@ -50,18 +58,19 @@ workflow DECONVOLUTION {
         }
         .set { vireo_check }
         passed_ids = vireo_check.passed.map { sid, f -> sid }
+        // Single-donor pools never go through CHECK_VIREO; let them through the gate.
+        passed_ids_all = passed_ids.mix(MOKING_VIREO.out.barcode_list.map { sid, f -> sid })
         failed_ids = vireo_check.failed.map { sid, f -> f }
         failed_ids = failed_ids.collect()
         COMBINE_FAILED_POOLS(failed_ids)
-        mapped_reads = mapped_reads.join(passed_ids)
+        mapped_reads = mapped_reads.join(passed_ids_all)
     }
     SPLIT_BAM_SINTO(mapped_reads)
 
     donor_bams = SPLIT_BAM_SINTO.out.donor_bams.flatMap { val, paths ->
       paths.collect { p -> tuple(p.simpleName, p) } }
     INDEX_SPLIT_BAM(donor_bams)
-    fullBam_ch_pre = INDEX_SPLIT_BAM.out.donor_bams
-    fullBam_ch = fullBam_ch_pre.mix(not_for_deconv)
+    fullBam_ch = INDEX_SPLIT_BAM.out.donor_bams
 
     donor_supplementary_bams = SPLIT_BAM_SINTO.out.donor_supplementary_bams.flatMap { val, paths ->
       paths.collect { p -> tuple(p.simpleName, p) } }
@@ -73,9 +82,6 @@ workflow DECONVOLUTION {
     INDEX_SPLIT_BAM_NOSUPPLEMENTARY(donor_nosupplementary_bams)
     nosupplementaryBam_ch = INDEX_SPLIT_BAM_NOSUPPLEMENTARY.out.donor_bams
     if (params.run_gtcheck== 'TRUE' || params.run_barcode_check == 'TRUE') {
-        MPILEUP_ND(not_for_deconv, params.genome_fasta_f)
-        SUBSET_VCF_ND(MPILEUP_ND.out, params.subset_regions_bed)
-        MOKING_VIREO(SUBSET_VCF_ND.out)
         if (params.vireo_check=="TRUE"){
             sample_vcf= VIREO.out.sample_donor_vcf.join(passed_ids).mix(MOKING_VIREO.out.sample_donor_vcf)
             sample_donor_ids=VIREO.out.sample_donor_ids.join(passed_ids).mix(MOKING_VIREO.out.sample_donor_ids)

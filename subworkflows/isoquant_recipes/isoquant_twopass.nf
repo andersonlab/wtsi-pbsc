@@ -431,49 +431,43 @@ workflow ISOQUANT_TWOPASS_WF {
     if (fullBam_ch == 'independent workflow'){
       def samplesheet_header = file(params.input_samples_path).readLines()[0].split(',') as List
       if ('mapped_bam' in samplesheet_header) {
+        // User-supplied BAMs are used as given. IsoQuant expects BAMs without
+        // supplementary alignments (samtools view -F 2048), as produced elsewhere in the pipeline.
         Channel
           .fromPath(params.input_samples_path)
           .splitCsv(sep: ',', header: true)
           .map { it -> [it.sample_id, it.mapped_bam, it.mapped_bam + ".bai"] }
           .set { fullBam_ch }
       } else {
-        Channel
-          .fromPath(params.input_samples_path)
-          .splitCsv(sep: ',', header: true)
-          .map { it ->
-            def sample_id = it.sample_id
-            def bam_path = "${params.results_output}qc/mapped/${sample_id}.mapped.realcells_only.bam"
-            def bai_path = "${params.results_output}qc/mapped/${sample_id}.mapped.realcells_only.bam.bai"
-            [sample_id, bam_path, bai_path]
-          }
-          .set { fullBam_ch }
-        Channel
-          .fromPath(params.input_samples_path)
-          .splitCsv(sep: ',', header: true)
-          .map { it -> [it.sample_id, it.nr_samples_multiplexed] }
-          .set { sampleNames_nrDons }
-
-        fullBam_ch =  fullBam_ch.combine(sampleNames_nrDons, by: 0)
-        fullBam_ch=fullBam_ch
-        .filter { experiment, bam, bai, npooled -> npooled == '1' }
-        .map { experiment, bam, bai, npooled -> [experiment, bam, bai] }
-
+        // IsoQuant always gets BAMs without supplementary alignments.
         def deconv_dir_path = file("${params.results_output}deconvolution/bam/")
         if (deconv_dir_path.exists()) {
+          // Every pool (single- or multi-donor) was split into <sample>_donorN BAMs.
+          // Only take donor BAMs that exist: pools failing CHECK_VIREO or donors with
+          // no cells have none.
           Channel
             .fromPath(params.input_samples_path)
             .splitCsv(sep: ',', header: true)
-            .filter { it -> it.nr_samples_multiplexed != '1' }
             .flatMap { it ->
               def sample_id = it.sample_id
-              def nr_donors = it.nr_samples_multiplexed as int
-              (0..<nr_donors).collect { n ->
-                def bam_path = "${params.results_output}deconvolution/bam/${sample_id}_donor${n}.nosupplementary.bam"
-                tuple("${sample_id}_donor${n}" as String, file(bam_path), file("${bam_path}.bai"))
+              def bams = files("${params.results_output}deconvolution/bam/${sample_id}_donor*.nosupplementary.bam")
+              if (bams.isEmpty()) {
+                log.warn "No deconvolved BAMs found for ${sample_id} in ${params.results_output}deconvolution/bam/; skipping"
               }
+              bams.collect { bam -> tuple(bam.simpleName, bam, file("${bam}.bai")) }
             }
-            .set { split_bams }
-          fullBam_ch = fullBam_ch.mix(split_bams)
+            .set { fullBam_ch }
+        } else {
+          // No deconvolution run: use the pool-level no-supplementary BAMs.
+          Channel
+            .fromPath(params.input_samples_path)
+            .splitCsv(sep: ',', header: true)
+            .map { it ->
+              def sample_id = it.sample_id
+              def bam_path = "${params.results_output}qc/mapped/${sample_id}.mapped.realcells_only.nosupplementary.bam"
+              [sample_id, file(bam_path), file("${bam_path}.bai")]
+            }
+            .set { fullBam_ch }
         }
       }
     }
