@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 """
 Match Vireo donors to barcoded scRNAseq samples by barcode overlap.
 
