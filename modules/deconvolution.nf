@@ -190,7 +190,7 @@ process COMBINE_POOL_LOGS{
         
         if [ \$count -eq 0 ]; then
             header_line=\$(head -n 1 "\$f")
-            echo "\$header_line\tverdict" > pools_donor_count_mismatch_check.tsv
+            echo "\$header_line\tpool_verdict" > pools_donor_count_mismatch_check.tsv
         fi
         #if filename starts with "failed" add a column with "fail" else add a column with "pass"
         if [[ "\$f" == failed* ]]; then verdict="fail"; else verdict="pass"; fi
