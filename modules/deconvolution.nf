@@ -170,10 +170,10 @@ EOF
     """
 }
 
-process COMBINE_FAILED_POOLS{
+process COMBINE_POOL_LOGS{
   label 'combine_donor_asignments'
   publishDir  path: "${params.results_output}deconvolution/",
-          pattern: "pools_donor_count_mismatch.tsv",
+          pattern: "pools_donor_count_mismatch_check.tsv",
           mode: 'copy',
           overwrite: "true"
 
@@ -181,11 +181,22 @@ process COMBINE_FAILED_POOLS{
     path files
 
   output:
-    path("pools_donor_count_mismatch.tsv"), emit: problematic_pools
+    path("pools_donor_count_mismatch_check.tsv"), emit: pools_log
 
   script:
   """
-    cat *_donors_check > pools_donor_count_mismatch.tsv
+    count=0
+    for f in ${files}; do
+        
+        if [ \$count -eq 0 ]; then
+            header_line=\$(head -n 1 "\$f")
+            echo "\$header_line\tverdict" > pools_donor_count_mismatch_check.tsv
+        fi
+        #if filename starts with "failed" add a column with "fail" else add a column with "pass"
+        if [[ "\$f" == failed* ]]; then verdict="fail"; else verdict="pass"; fi
+        tail -n +2 "\$f" | awk -v verdict="\$verdict" 'BEGIN {OFS="\t"} {print \$0, verdict}' >> pools_donor_count_mismatch_check.tsv
+        count=\$((count + 1))
+    done
 
   """
 }

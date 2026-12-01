@@ -1,5 +1,5 @@
 include {DONOR_ASSIGNMENT} from '../donor_assignment/donor_assignment.nf'
-include { MPILEUP; MPILEUP as MPILEUP_ND; CELLSNP; VIREO; SUBSET_VCF; SUBSET_VCF as SUBSET_VCF_ND; CHECK_VIREO; COMBINE_FAILED_POOLS }  from '../../modules/deconvolution.nf'
+include { MPILEUP; MPILEUP as MPILEUP_ND; CELLSNP; VIREO; SUBSET_VCF; SUBSET_VCF as SUBSET_VCF_ND; CHECK_VIREO; COMBINE_POOL_LOGS }  from '../../modules/deconvolution.nf'
 //include {GET_BARCODES; SPLIT_BAM; INDEX_SPLIT_BAM} from '../../modules/split_bam.nf'
 include {SPLIT_BAM_SINTO; INDEX_SPLIT_BAM; INDEX_SPLIT_BAM as INDEX_SPLIT_BAM_SUPPLEMENTARY; INDEX_SPLIT_BAM as INDEX_SPLIT_BAM_NOSUPPLEMENTARY} from '../../modules/split_bam.nf'
 include {MOKING_VIREO} from '../../modules/moking_vireo.nf'
@@ -73,7 +73,9 @@ workflow DECONVOLUTION {
         passed_ids_all = passed_ids.mix(MOKING_VIREO.out.barcode_list.map { sid, f -> sid })
         failed_ids = vireo_check.failed.map { sid, f -> f }
         failed_ids = failed_ids.collect()
-        COMBINE_FAILED_POOLS(failed_ids)
+        // UPDATE: 01/12/2026 added renamed the process that collected failed pools to COMBINE_POOL_LOGS. Behaviour now changes to collecting everything into the final log file not just failed
+        COMBINE_POOL_LOGS(CHECK_VIREO.out.check_res.map{ sid, f -> f }.collect())
+        // COMBINE_FAILED_POOLS(failed_ids)
         mapped_reads = mapped_reads.join(passed_ids_all)
     }
     SPLIT_BAM_SINTO(mapped_reads)
