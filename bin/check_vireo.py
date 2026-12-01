@@ -82,7 +82,8 @@ def main():
             gtclose="fail"
         else:
             gtclose="pass"
-        if gt_close.get(key,0)>0 or fragment[key]=="fail":
+        #UPDATE: 01/12/2026 updated to and instead of or so that only donors that fail both checks are reported as fail, the rest goes through the pipeline normally
+        if gt_close.get(key,0)>0 and fragment[key]=="fail":
             check+=1
         text=text+a.pool_id+"\t"+key+"\t"+gtclose+"\t"+fragment[key]+"\n"
     if check > 0:
