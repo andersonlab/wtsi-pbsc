@@ -16,7 +16,7 @@ def check_donors(path, min_cells):
         for key in counts.keys():
             if key != "all":
                 if min_cells>0:
-                    if counts[key]<100:
+                    if counts[key]<min_cells:
                         fragment[key]="fail"
                     else:
                         fragment[key]="pass"
