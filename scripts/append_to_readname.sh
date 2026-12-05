@@ -3,7 +3,7 @@ set -euo pipefail
 
 usage() {
   cat >&2 <<'EOF'
-Usage: append_to_readname.sh (-s STRING | -T TAG) [-i <in.bam|->] [-o <out.bam|->] [-O FMT] [-d DELIM] [-p CPUS] [-n]
+Usage: append_to_readname.sh (-s STRING | -T TAG) [-i <in.bam|->] [-o <out.bam|->] [-O FMT] [-d DELIM] [-r STR] [-p CPUS] [-n]
 
 Appends a string to each read's name (QNAME, field 1).
 Reads BAM/SAM/CRAM from a file or stdin; writes SAM/BAM to a file or stdout.
@@ -22,6 +22,9 @@ Options:
   -s STR    fixed string to append                  (mutually exclusive with -T)
   -T TAG    source tag whose value to append        (mutually exclusive with -s), e.g. CB:Z
   -d CHAR   delimiter between name and value          (default: _)
+  -r STR    replace mode: before appending, remove a trailing DELIM+STR from the
+            read name if present, and skip reads whose name already ends with
+            DELIM+<appended value> (so re-running does not stack suffixes)
   -p INT    threads for samtools                      (default: 1)
   -n        do not index the output                  (auto-skipped when writing to stdout)
   -h        show this help
@@ -29,6 +32,10 @@ Options:
 Notes:
   * With -T, reads lacking the source tag are left unchanged (no dangling delimiter).
   * Header lines (^@) are passed through untouched.
+  * -r example: with -s POOL_donor0 -r POOL, "BC_POOL" -> "BC_POOL_donor0",
+    "BC" -> "BC_POOL_donor0", and "BC_POOL_donor0" is left as is.
+    Only an exact trailing DELIM+STR is removed; nothing else is cut.
+    Without -r the value is always appended (the original behaviour).
   * -O sam writes the awk stream straight to output with no BAM (de)coding;
     only sam/bam/ubam files can be re-read by samtools, and only bam/ubam can be indexed.
   * Indexing needs a coordinate-sorted BAM/uBAM file; use -n for unsorted file output.
@@ -37,9 +44,9 @@ EOF
   exit "${1:-1}"
 }
 
-in_bam="-" out_bam="-" out_fmt="bam" fixed="" src_tag="" delim="_" cpus=1 no_index=0
+in_bam="-" out_bam="-" out_fmt="bam" fixed="" src_tag="" delim="_" strip="" cpus=1 no_index=0
 
-while getopts ":i:o:O:s:T:d:p:nh" opt; do
+while getopts ":i:o:O:s:T:d:r:p:nh" opt; do
   case $opt in
     i)  in_bam=$OPTARG ;;
     o)  out_bam=$OPTARG ;;
@@ -47,6 +54,7 @@ while getopts ":i:o:O:s:T:d:p:nh" opt; do
     s)  fixed=$OPTARG ;;
     T)  src_tag=$OPTARG ;;
     d)  delim=$OPTARG ;;
+    r)  strip=$OPTARG ;;
     p)  cpus=$OPTARG ;;
     n)  no_index=1 ;;
     h)  usage 0 ;;
@@ -67,17 +75,28 @@ mode="string"; src="$fixed"
 # transform() emits a valid SAM stream (header + tab-delimited records) on stdout
 transform() {
   samtools view -@ "$cpus" -h "$in_bam" \
-  | awk -v mode="$mode" -v src="$src" -v delim="$delim" 'BEGIN{FS=OFS="\t"}
+  | awk -v mode="$mode" -v src="$src" -v delim="$delim" -v strip="$strip" '
+  function ends_with(str, suf) { return length(suf) <= length(str) && substr(str, length(str) - length(suf) + 1) == suf }
+  # Append app to v. With -r: leave v unchanged if it already ends with delim+app (re-runs are a no-op);
+  # otherwise first drop a trailing delim+strip, if present, so the suffix is replaced instead of stacked.
+  function rebuild(v, app) {
+    if (strip != "") {
+      if (ends_with(v, delim app)) return v
+      if (ends_with(v, delim strip)) v = substr(v, 1, length(v) - length(delim strip))
+    }
+    return v delim app
+  }
+  BEGIN{FS=OFS="\t"}
   {
     if ($0 ~ /^@/) { print; next }
     if (mode == "string") {
-      $1 = $1 delim src
+      $1 = rebuild($1, src)
     } else {
       prefix = src ":"; plen = length(prefix); val = ""
       for (i=12; i<=NF; i++) {
         if (substr($i, 1, plen) == prefix) { val = substr($i, plen+1); break }
       }
-      if (val != "") $1 = $1 delim val
+      if (val != "") $1 = rebuild($1, val)
     }
     print
   }'
