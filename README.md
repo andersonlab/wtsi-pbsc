@@ -8,7 +8,7 @@ The pipeline has five major components:
 
 1. **Read processing**: de-concatenation of Kinnex reads, primer removal, tag extraction, polyA refinement, cell barcode correction, PCR deduplication and genome alignment.
 2. **Donor deconvolution**: genotype-based demultiplexing of pooled samples into per-donor BAMs, with optional pool QC and donor identification against reference genotypes or short-read barcodes.
-3. **Quantification**: two-pass IsoQuant quantification of known and novel isoforms, producing per-cell count matrices and an extended GTF annotation.
+3. **Transcriptome building**: highly parallelised transcript discovery with IsoQuant, using reads from all samples in the study pooled together. Produces a study-wide extended transcript annotation and per-cell gene and isoform count matrices against it.
 4. **Transcript QC**: SQANTI3 classification and rule-based filtering of the transcript models.
 5. **Protein domain annotation**: Pfam domain search on the proteins predicted from the filtered transcripts.
 
@@ -16,13 +16,13 @@ Entry points (selected with `-entry`):
 
 | Entry point | Purpose |
 |---|---|
-| `full` | Runs read processing, then optionally deconvolution and quantification, in one go. |
+| `full` | Runs read processing, then optionally deconvolution and transcriptome building, in one go. |
 | `bam_processing_wf` | Read processing only: HiFi reads to deduplicated, mapped BAMs. |
 | `dedup_only_wf` | Re-runs deduplication from existing barcode-corrected BAMs. |
 | `mapping_only_wf` | Re-runs mapping from existing deduplicated BAMs. |
 | `deconvolution_wf` | Splits pooled, mapped BAMs into per-donor BAMs and assigns donor identities. |
-| `isoquant_twopass_wf` | Quantification from mapped BAMs, optionally per user-defined cell groups. |
-| `sqanti3` | Transcript QC and filtering of a GTF produced by quantification. |
+| `isoquant_twopass_wf` | Study-wide transcriptome building from mapped BAMs, optionally per user-defined cell groups. |
+| `sqanti3` | Transcript QC and filtering of the transcriptome GTF. |
 | `pfam_annotation_wf` | Pfam domain annotation of the SQANTI3-filtered transcripts. |
 
 ## Running the pipeline
@@ -54,7 +54,7 @@ General conventions:
 
 - Directory parameters (`results_output`, `nf_basedir`) must end with `/`.
 - On/off switches take the string `"TRUE"`. Any other value, or leaving the parameter unset, turns the option off.
-- The genome must be GRCh38 with `chr`-prefixed chromosome names. Quantification covers chr1-22, chrX, chrY and chrM.
+- The genome must be GRCh38 with `chr`-prefixed chromosome names. Transcriptome building covers chr1-22, chrX, chrY and chrM.
 - All BAM inputs must have a `.bai` index next to them (`<file>.bam.bai`).
 - `run_mode` must be `with_quant` or `pre_quant` for every entry point. The pipeline stops at startup otherwise.
 
@@ -100,7 +100,7 @@ All outputs are written under `results_output`:
 │   ├── vireo/
 │   ├── sample_assignment/
 │   └── pools_donor_count_mismatch_check.tsv
-└── results/                 quantification and annotation
+└── results/                 transcriptome, counts and annotation
     ├── counts/              (or <group>/counts/ with cell groups)
     ├── gtf/                 (or <group>/gtf/ with cell groups)
     ├── counts_sqanti3/
@@ -117,10 +117,10 @@ The contents of each directory are described with the entry point that produces 
 
 ### `full`
 
-Runs read processing on every sample, then, depending on parameters, donor deconvolution and quantification. This is the recommended entry point for a new dataset.
+Runs read processing on every sample, then, depending on parameters, donor deconvolution and transcriptome building. This is the recommended entry point for a new dataset.
 
-- `run_deconvolution: "TRUE"` adds deconvolution after mapping, and quantification then runs on the per-donor BAMs.
-- `run_mode: "with_quant"` adds quantification. With `pre_quant` the run stops after read processing (and deconvolution, if enabled).
+- `run_deconvolution: "TRUE"` adds deconvolution after mapping, and transcriptome building then runs on the per-donor BAMs.
+- `run_mode: "with_quant"` adds transcriptome building. With `pre_quant` the run stops after read processing (and deconvolution, if enabled).
 
 **Input:** sample sheet with `sample_id` and `long_read_path`, plus `nr_samples_multiplexed` when deconvolution is enabled.
 
@@ -163,7 +163,7 @@ Converts HiFi reads into deduplicated, barcode-corrected, genome-aligned BAMs.
 | `qc/dedup/<sample_id>.min_umi_barcodes.txt` | Barcodes passing `min_umi_barcodes` (when set). |
 | `qc/mapped/<sample_id>.mapped.realcells_only.bam` | All alignments. |
 | `qc/mapped/<sample_id>.mapped.realcells_only.supplementary.bam` | Supplementary alignments only. |
-| `qc/mapped/<sample_id>.mapped.realcells_only.nosupplementary.bam` | Alignments without supplementary records. This is the input used for quantification. |
+| `qc/mapped/<sample_id>.mapped.realcells_only.nosupplementary.bam` | Alignments without supplementary records. This is the input used for transcriptome building. |
 
 ### `dedup_only_wf`
 
@@ -223,7 +223,7 @@ A pool fails QC when at least one donor both has too few cells and is geneticall
 |---|---|
 | `deconvolution/bam/<sample_id>_donor<N>.bam` | Per-donor BAM with all alignments. |
 | `deconvolution/bam/<sample_id>_donor<N>.supplementary.bam` | Per-donor supplementary alignments. |
-| `deconvolution/bam/<sample_id>_donor<N>.nosupplementary.bam` | Per-donor alignments without supplementary records. Used for quantification. |
+| `deconvolution/bam/<sample_id>_donor<N>.nosupplementary.bam` | Per-donor alignments without supplementary records. Used for transcriptome building. |
 | `deconvolution/mpileup/` | Per-pool variant calls and cell barcode lists. |
 | `deconvolution/cellsnp/cellsnp__<sample_id>/` | Per-cell allele counts. |
 | `deconvolution/vireo/vireo__<sample_id>/` | Vireo results, including `donor_ids.tsv` (cell-to-donor assignment) and `GT_donors.vireo.vcf.gz` (inferred donor genotypes). |
@@ -234,7 +234,11 @@ A pool fails QC when at least one donor both has too few cells and is geneticall
 
 ### `isoquant_twopass_wf`
 
-Quantifies known and novel isoforms with IsoQuant. Known transcripts are quantified per sample, then reads not explained by the reference are pooled across samples to discover novel transcripts. Outputs are per-cell gene and isoform counts and an annotation extended with the novel transcripts.
+Builds a study-wide transcriptome with IsoQuant. Reads from every sample in the study are pooled so that novel transcripts are discovered from the combined evidence of all samples, rather than sample by sample. To make this feasible for large studies, the work is highly parallelised:
+
+1. Each sample is first compared to the reference annotation, and reads that match known transcripts are assigned and counted.
+2. The remaining reads, which may come from novel transcripts, are pooled across all samples, split by chromosome and then into smaller regions, and transcript discovery runs on each region in parallel.
+3. The results are merged into one extended annotation (reference plus novel transcripts) and one set of per-cell gene and isoform count matrices covering the whole study.
 
 **Input:** sample sheet with `sample_id`. BAMs are taken from, in order of precedence:
 
@@ -251,14 +255,14 @@ Quantifies known and novel isoforms with IsoQuant. Known transcripts are quantif
 | `genome_fasta_f` | Reference genome FASTA, with a `.fai` index next to it. |
 | `nf_basedir` | Path to this pipeline directory. Used to locate bundled reference data. |
 | `chunks` | Number of regions each chromosome is split into for novel transcript discovery. Required. Default `16`. |
-| `firstpass_mode` | `per_sample`: one known-transcript quantification job per sample. `per_chr`: one job per sample and chromosome (more jobs, less memory each). Default `per_sample`. |
+| `firstpass_mode` | `per_sample`: one known-transcript assignment job per sample. `per_chr`: one job per sample and chromosome (more jobs, less memory each). Default `per_sample`. |
 | `isoquant_exclusion_regions_bed` | Optional BED of regions excluded from novel transcript discovery. `data/vdj_genes.bed` (immunoglobulin and T-cell receptor genes) is provided. |
 | `local_ref_cache` | `true` to copy the reference to node-local storage before each IsoQuant job. Default `true`. |
 | `default_group` | Name of the single cell group used when no cell groups are given. Default `all`. |
 
 #### Cell groups
 
-By default all cells from all samples are analysed together. To discover and quantify transcripts separately for groups of cells (for example cell types), add a `cb_grouping` column to the sample sheet. Each row points to a tab-separated file without header:
+By default all cells from all samples are analysed together. To build a separate transcriptome for each group of cells (for example cell types), add a `cb_grouping` column to the sample sheet. Each row points to a tab-separated file without header:
 
 ```
 AAACCCAAGAAACACT_POOL01_donor0	T_cell
@@ -270,7 +274,7 @@ AAACCCAAGAAACCAT_POOL01_donor0	B_cell
 - A barcode may belong to only one group. Cells not listed are left out.
 - Groups with the same name in different samples are combined.
 
-Each group gets its own output tree under `results/<group>/`. Known transcripts are quantified once per sample.
+Transcript discovery pools the reads of each group across all samples, and each group gets its own annotation and count matrices under `results/<group>/`. Known transcripts are assigned once per sample.
 
 **Output** (`results/` without cell groups, `results/<group>/` with them):
 
@@ -295,7 +299,7 @@ Runs SQANTI3 quality control on a transcript GTF and filters it with a rules fil
 
 | Parameter | Description |
 |---|---|
-| `sqanti3_gtf` | GTF to analyse. Default `results/gtf/transcript_models.gtf`. Required when quantification used cell groups. |
+| `sqanti3_gtf` | GTF to analyse. Default `results/gtf/transcript_models.gtf`. Required when the transcriptome was built with cell groups. |
 | `sqanti3_output_dir` | Output directory. Default `results/transcript_info/sqanti3/`. |
 | `gtf_f` | Reference annotation GTF. |
 | `genome_fasta_f` | Reference genome FASTA. |
@@ -337,7 +341,7 @@ Translates the SQANTI3-filtered transcripts and searches the predicted proteins 
 - `run_mode` must be `with_quant` or `pre_quant`, whichever entry point is used. It only changes behaviour in `full`.
 - `run_deconvolution` is only used by `full`. When it is `"TRUE"`, the sample sheet must contain `nr_samples_multiplexed`.
 - `barcode_correction_method` must be `percentile` or `knee`. `barcode_correction_percentile` is ignored with `knee`.
-- `chunks` must be set whenever quantification runs.
+- `chunks` must be set whenever transcriptome building runs.
 - `cb_grouping` is only available with `isoquant_twopass_wf`, and requires:
   - a `mapped_bam` column in the sample sheet;
   - `firstpass_mode: per_sample`;
@@ -345,7 +349,7 @@ Translates the SQANTI3-filtered transcripts and searches the predicted proteins 
   - each `sample_id` to appear only once.
 - With `mapped_bam` in `isoquant_twopass_wf`, existing deconvolution outputs in `results_output` are ignored.
 - `vireo_check`, `run_gtcheck` and `run_barcode_check` only apply when deconvolution runs. `tsv_donor_panel_vcfs` is required with `run_gtcheck`, and `ref_barcode_list` with `run_barcode_check`.
-- `sqanti3` count filtering only runs with the default input and output locations (neither `sqanti3_gtf` nor `sqanti3_output_dir` set) and only applies to quantification without cell groups.
+- `sqanti3` count filtering only runs with the default input and output locations (neither `sqanti3_gtf` nor `sqanti3_output_dir` set) and only applies to transcriptomes built without cell groups.
 - `pfam_annotation_wf` reads SQANTI3 results from the default location, so it cannot be used after a `sqanti3` run with `sqanti3_output_dir` set. The input directory should contain a single filtered GTF.
 
 ## Parameter reference
@@ -357,7 +361,7 @@ Defaults are from `conf/default_params.conf`. Parameters marked "site-specific" 
 | `results_output` | all | site-specific | Output directory, ending in `/`. |
 | `input_samples_path` | all except `sqanti3`, `pfam_annotation_wf` | site-specific | Sample sheet (CSV). |
 | `nf_basedir` | `full`, `isoquant_twopass_wf` | site-specific | Pipeline directory, ending in `/`. |
-| `run_mode` | all (validated) | `pre_quant` | `with_quant` or `pre_quant`. Controls quantification in `full`. |
+| `run_mode` | all (validated) | `pre_quant` | `with_quant` or `pre_quant`. Controls transcriptome building in `full`. |
 | `run_deconvolution` | `full` | unset (off) | `"TRUE"` to run deconvolution in `full`. |
 | `skera_primers` | `full`, `bam_processing_wf` | site-specific | Kinnex adapter FASTA. |
 | `tenx_primers` | `full`, `bam_processing_wf` | site-specific | 10x primer FASTA. |
@@ -383,13 +387,13 @@ Defaults are from `conf/default_params.conf`. Parameters marked "site-specific" 
 | `ref_barcode_list` | as above | site-specific | Short-read sample to `barcodes.tsv.gz` map. |
 | `min_n_common_barcodes` | as above | `200` | Minimum shared barcodes for a match. |
 | `min_common_barcodes_percent` | as above | `40` | Minimum percentage of shared barcodes for a match. |
-| `gtf_f` | `full` (quantification), `isoquant_twopass_wf`, `sqanti3` | site-specific | Reference annotation GTF. |
-| `genedb_f` | `full` (quantification), `isoquant_twopass_wf` | site-specific | IsoQuant gene database for `gtf_f`. |
-| `chunks` | `full` (quantification), `isoquant_twopass_wf` | `16` | Regions per chromosome for novel transcript discovery. |
-| `firstpass_mode` | `full` (quantification), `isoquant_twopass_wf` | `per_sample` | `per_sample` or `per_chr`. |
-| `isoquant_exclusion_regions_bed` | `full` (quantification), `isoquant_twopass_wf` | site-specific | Regions excluded from novel transcript discovery (optional). |
-| `local_ref_cache` | `full` (quantification), `isoquant_twopass_wf` | `true` | Cache reference files on node-local storage. |
-| `default_group` | `full` (quantification), `isoquant_twopass_wf` | `all` | Group name when no cell groups are given. |
+| `gtf_f` | `full` (transcriptome building), `isoquant_twopass_wf`, `sqanti3` | site-specific | Reference annotation GTF. |
+| `genedb_f` | `full` (transcriptome building), `isoquant_twopass_wf` | site-specific | IsoQuant gene database for `gtf_f`. |
+| `chunks` | `full` (transcriptome building), `isoquant_twopass_wf` | `16` | Regions per chromosome for novel transcript discovery. |
+| `firstpass_mode` | `full` (transcriptome building), `isoquant_twopass_wf` | `per_sample` | `per_sample` or `per_chr`. |
+| `isoquant_exclusion_regions_bed` | `full` (transcriptome building), `isoquant_twopass_wf` | site-specific | Regions excluded from novel transcript discovery (optional). |
+| `local_ref_cache` | `full` (transcriptome building), `isoquant_twopass_wf` | `true` | Cache reference files on node-local storage. |
+| `default_group` | `full` (transcriptome building), `isoquant_twopass_wf` | `all` | Group name when no cell groups are given. |
 | `sqanti3_gtf` | `sqanti3` | `results/gtf/transcript_models.gtf` | GTF to analyse. |
 | `sqanti3_output_dir` | `sqanti3` | `results/transcript_info/sqanti3/` | SQANTI3 output directory. |
 | `cage_peak_f` | `sqanti3` | site-specific | CAGE peak BED. |
