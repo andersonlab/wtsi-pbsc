@@ -1,5 +1,10 @@
-# wtsi-pbsc: PacBio long-read single-cell RNA-seq pipeline
-
+# LORI: long-read informatics pipeline for single-cell RNA-seq data
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/images/lori-logo-dark.svg">
+    <img src="docs/images/lori-logo.svg" alt="LORI: Long-read informatics pipeline for single-cell RNA-seq" width="460">
+  </picture>
+</p>
 A Nextflow pipeline for large-scale processing of PacBio Kinnex single-cell (10x Genomics 3') long-read RNA-seq data. It takes HiFi reads from the sequencer and produces per-cell gene and isoform count matrices, an extended transcript annotation, and optional donor deconvolution of multiplexed pools, transcript quality control and protein domain annotation.
 
 ## Overview
