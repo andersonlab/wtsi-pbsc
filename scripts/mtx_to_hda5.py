@@ -1,4 +1,5 @@
 import os
+import gzip
 import argparse
 import scanpy as sc
 import anndata as ad
@@ -8,11 +9,32 @@ def read_mtx(directory):
     adata = sc.read_10x_mtx(directory)
     return adata
 
+def is_empty_mtx(directory):
+    # True if the matrix has no rows or no columns (e.g. the placeholder written for a
+    # chromosome without counts), which scanpy.read_10x_mtx cannot read.
+    for name in ('matrix.mtx', 'matrix.mtx.gz'):
+        path = os.path.join(directory, name)
+        if os.path.exists(path):
+            opener = gzip.open if name.endswith('.gz') else open
+            with opener(path, 'rt') as f:
+                for line in f:
+                    if not line.startswith('%'):
+                        n_rows, n_cols = line.split()[:2]
+                        return int(n_rows) == 0 or int(n_cols) == 0
+            return True
+    return False
+
 def merge_mtx(directories):
     adatas = []
     for directory in directories:
+        if is_empty_mtx(directory):
+            print('Skipped empty {d}'.format(d=directory),flush=True)
+            continue
         adatas.append(read_mtx(directory))
         print('Read {d}...'.format(d=directory),flush=True)
+    if not adatas:
+        print('All MTX inputs are empty: writing an empty AnnData',flush=True)
+        return ad.AnnData()
     merged_adata = ad.concat(adatas, join='outer',axis=1)
     return merged_adata
 

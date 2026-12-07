@@ -65,14 +65,14 @@ process suggest_splits_binarySearch {
 
 process find_mapped_and_unmapped_regions_perChr {
   label 'find_mapped_unmapped_regions'
-  tag "${chrom}"
+  tag "${group}__${chrom}"
 
   input:
-      tuple val(chrom), path(bam), path(bai)
+      tuple val(group), val(chrom), path(bam), path(bai)
       path chrom_sizes_f
   output:
-      tuple val(chrom), path("split_points_${chrom}.bed"), emit: unmapped_bed
-      tuple val(chrom), path("mapped_regions_${chrom}.bed"), emit: mapped_bed
+      tuple val(group), val(chrom), path("split_points_${chrom}.bed"), emit: unmapped_bed
+      tuple val(group), val(chrom), path("mapped_regions_${chrom}.bed"), emit: mapped_bed
   script:
   """
   mapped_regions_f="mapped_regions_${chrom}.bed"
@@ -86,17 +86,22 @@ process find_mapped_and_unmapped_regions_perChr {
 
 process suggest_splits_binarySearch_merged {
   label 'suggest_splits'
-  tag "${chrom}"
+  tag "${group}__${chrom}"
   input:
-    tuple val(chrom), path(bam), path(bai), path(unmapped_regions_bed)
+    tuple val(group), val(chrom), path(bam), path(bai), path(unmapped_regions_bed)
     val chunks
     path chrom_sizes_f
   output:
-    tuple val(chrom), path("suggested_splits_onebased_coords.${chrom}.bed"), path("suggested_splits_onebased_coords.${chrom}.list"), path("suggested_splits.${chrom}.bed")
+    tuple val(group), val(chrom), path("suggested_splits_onebased_coords.${chrom}.bed"), path("suggested_splits_onebased_coords.${chrom}.list"), path("suggested_splits.${chrom}.bed")
   script:
   """
   echo "${bam}" > bams.txt
-  python ${baseDir}/dev/split_chr.py  -c ${chunks} -b bams.txt -r "${chrom}" -s ${unmapped_regions_bed} -z ${chrom_sizes_f} -o suggested_splits."${chrom}".bed
+  if [ "\$(samtools view -c ${bam} ${chrom})" -eq 0 ]; then
+    # No model-construction reads on this chromosome (e.g. chrY in a small group): no chunks
+    : > suggested_splits."${chrom}".bed
+  else
+    python ${baseDir}/dev/split_chr.py  -c ${chunks} -b bams.txt -r "${chrom}" -s ${unmapped_regions_bed} -z ${chrom_sizes_f} -o suggested_splits."${chrom}".bed
+  fi
   awk -F "\t" '{print \$1"\t"(\$2+1)"\t"\$3}' suggested_splits."${chrom}".bed > suggested_splits_onebased_coords."${chrom}".bed
   awk -F "\t" '{print \$1":"\$2"-"\$3}' suggested_splits_onebased_coords."${chrom}".bed  > suggested_splits_onebased_coords."${chrom}".list
   rm bams.txt
@@ -106,12 +111,12 @@ process suggest_splits_binarySearch_merged {
 
 process split_bam_perChunk {
   label 'micro_multithread_job'
-  tag "${chrom}__${programmaticRegion}"
+  tag "${programmaticRegion}"
   input:
-    tuple val(chrom), path(bam), path(bai), val(formattedRegion), val(programmaticRegion)
+    tuple val(group), val(chrom), path(bam), path(bai), val(formattedRegion), val(programmaticRegion)
     val(suffix)
   output:
-    tuple val(chrom), path("${programmaticRegion}.${suffix}.bam"), path("${programmaticRegion}.${suffix}.bam.bai"), val(formattedRegion), val(programmaticRegion), path("${programmaticRegion}_total_count.csv")
+    tuple val(group), val(chrom), path("${programmaticRegion}.${suffix}.bam"), path("${programmaticRegion}.${suffix}.bam.bai"), val(formattedRegion), val(programmaticRegion), path("${programmaticRegion}_total_count.csv")
   script:
   """
   output_bam="${programmaticRegion}.${suffix}.bam"

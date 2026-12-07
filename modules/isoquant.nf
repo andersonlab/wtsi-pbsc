@@ -187,10 +187,10 @@ process replace_novel_names {
     afterScript "rm -rf ${programmaticRegion}_renamed/ ${programmaticRegion}/"
 
     input:
-      tuple val(chrom), val(programmaticRegion), path(isoquant_tar)
+      tuple val(group), val(chrom), val(programmaticRegion), path(isoquant_tar)
 
     output:
-      tuple val(chrom), val(programmaticRegion), path("${programmaticRegion}_renamed.tar")
+      tuple val(group), val(chrom), val(programmaticRegion), path("${programmaticRegion}_renamed.tar")
 
 
     script:
@@ -295,18 +295,20 @@ process collect_counts_as_mtx {
 
 process collect_counts_as_mtx_perChr {
     label 'counts_collect'
-    tag "${chrom}"
-    publishDir { "${params.results_output}results/counts/${count_type}/MTX/" }, mode: 'copy', overwrite: true
+    tag "${group}__${chrom}"
+    // Grouped runs (cb_grouping) publish under results/<group>/, ungrouped runs under results/
+    publishDir { "${params.results_output}results/${grouped ? group + '/' : ''}counts/${count_type}/MTX/" }, mode: 'copy', overwrite: true
     afterScript "find . -maxdepth 1 -name 'count_*.tsv' -print0 | xargs -0 -r rm -f; find . -maxdepth 1 -name 'gtf_*.gtf' -print0 | xargs -0 -r rm -f"
 
     input:
-        tuple val(chrom), path(tars), val(patterns)
+        tuple val(group), val(chrom), path(tars), val(patterns)
         val(count_type)
         val(feature_type)
         path(ref_gtf_f)
+        val(grouped)
 
     output:
-        path("${chrom}"), emit: chrom_mtx
+        tuple val(group), path("${chrom}"), emit: chrom_mtx
         path("${chrom}/barcodes.tsv")
         path("${chrom}/genes.tsv")
         path("${chrom}/matrix.mtx")
@@ -543,15 +545,18 @@ afterScript "rm -rf ${sample_id}/"
 process run_isoquant_firstPass_perSample {
 label 'isoquant_firstPass_perSample'
 tag "${sample_id}"
-afterScript "rm -rf ${sample_id}/"
+afterScript "rm -rf ${sample_id}/ split/"
 
   input:
-      tuple val(sample_id), path(bam), path(bai)
+      // cb_grouping: TSV of CB<TAB>group, or NO_GROUPING (all cells go to params.default_group)
+      tuple val(sample_id), path(bam), path(bai), val(cb_grouping)
+      val(chroms)
       val(genedb)
       val(fasta)
       val(fai)
   output:
-      tuple val(sample_id), path("${sample_id}.tar"), path(bam)
+      // One tar per chromosome: <sample_id>.<chrom>.tar
+      tuple val(sample_id), path("${sample_id}.*.tar"), path(bam)
 
   script:
   """
@@ -562,11 +567,14 @@ afterScript "rm -rf ${sample_id}/"
     DB_LOCAL="${genedb}"; FA_LOCAL="${fasta}"
   fi
   isoquant.py --reference \${FA_LOCAL} --genedb \${DB_LOCAL} --complete_genedb --sqanti_output --bam ${bam} --labels ${sample_id} --data_type pacbio_ccs -o ${sample_id} -p ${sample_id} --count_exons --check_canonical  --read_group tag:CB -t ${task.cpus} --counts_format mtx --bam_tags CB --no_secondary --no_model_construction --polya_trimmed all --discard_chr chrM
-  rm -f ${sample_id}/${sample_id}/${sample_id}.extended_annotation.gtf
   out_prefix="${sample_id}/${sample_id}/${sample_id}"
+  chroms=(${chroms.join(' ')})
+  # Everything for chromosome <chr> goes in split/${sample_id}.<chr>/, which becomes ${sample_id}.<chr>.tar
+  for chr in "\${chroms[@]}"; do mkdir -p "split/${sample_id}.\${chr}"; done
+
   # Split read_assignments by chromosome; build feature→chr mapping + model construction reads list as side-products
-  zcat "\${out_prefix}.read_assignments.tsv.gz" | awk -v pfx="\${out_prefix}" '
-    BEGIN { FS="\\t" }
+  zcat "\${out_prefix}.read_assignments.tsv.gz" | awk -v sid="${sample_id}" -v chroms="\${chroms[*]}" '
+    BEGIN { FS="\\t"; n=split(chroms, cs, " "); for (i=1;i<=n;i++) keep[cs[i]]=1 }
     /^#/ { header=header \$0 "\\n"; next }
     !hdr_done {
       for (i=1;i<=NF;i++) {
@@ -579,50 +587,67 @@ afterScript "rm -rf ${sample_id}/"
     }
     {
       chr=\$chr_col
-      outf=pfx"."chr".read_assignments.tsv"
+      if (!(chr in keep)) next
+      pfx="split/" sid "." chr "/" sid "." chr
+      outf=pfx ".read_assignments.tsv"
       if (!(chr in seen)) { seen[chr]=1; printf "%s", header > outf; print col_hdr > outf }
       print > outf
       if (id_col>0   && \$id_col!=""   && \$id_col!=".")   feat_chr[\$id_col]=chr
       if (gene_col>0 && \$gene_col!="" && \$gene_col!=".") feat_chr[\$gene_col]=chr
-      if (type_col>0 && (\$type_col=="intergenic"||\$type_col=="inconsistent_ambiguous"||\$type_col=="inconsistent"||\$type_col=="inconsistent_non_intronic"))
-        print \$1 > pfx"."chr".model_construction_reads.txt"
-    }
-    END { for (f in feat_chr) print f"\\t"feat_chr[f] > pfx".feat_to_chr.tsv" }
-  '
-  touch "\${out_prefix}.feat_to_chr.tsv"
-  shopt -s nullglob
-  for f in "\${out_prefix}".*.read_assignments.tsv; do
-    chr="\${f#\${out_prefix}.}"; chr="\${chr%.read_assignments.tsv}"
-    reads_list="\${out_prefix}.\${chr}.model_construction_reads.txt"
-    if [ -f "\${reads_list}" ]; then
-      sort -u "\${reads_list}" -o "\${reads_list}"
-    else
-      touch "\${reads_list}"
-    fi
-    gzip "\$f"
-  done
-  shopt -u nullglob
-  rm -f "\${out_prefix}.read_assignments.tsv.gz"
-  # Split count TSVs by chromosome
-  for count_tsv in "\${out_prefix}.transcript_grouped_tag_CB_counts.linear.tsv" \
-                   "\${out_prefix}.gene_grouped_tag_CB_counts.linear.tsv"; do
-    [ -f "\${count_tsv}" ] || continue
-    fname=\$(basename "\${count_tsv}")
-    suffix="\${fname#${sample_id}}"
-    awk -v pfx="\${out_prefix}" -v sfx="\${suffix}" '
-      NR==FNR { feat_chr[\$1]=\$2; next }
-      FNR==1  { col_hdr=\$0; next }
-      \$1 in feat_chr {
-        chr=feat_chr[\$1]
-        outf=pfx"."chr sfx
-        if (!(outf in seen)) { seen[outf]=1; print col_hdr > outf }
-        print > outf
+      if (type_col>0 && (\$type_col=="intergenic"||\$type_col=="inconsistent_ambiguous"||\$type_col=="inconsistent"||\$type_col=="inconsistent_non_intronic")) {
+        mcf=pfx ".model_construction_reads.txt"
+        print \$1 > mcf
       }
-    ' "\${out_prefix}.feat_to_chr.tsv" "\${count_tsv}"
-    rm "\${count_tsv}"
+    }
+    END { for (f in feat_chr) print f"\\t"feat_chr[f] > "split/feat_to_chr.tsv" }
+  '
+  touch split/feat_to_chr.tsv
+  for chr in "\${chroms[@]}"; do
+    pfx="split/${sample_id}.\${chr}/${sample_id}.\${chr}"
+    if [ -f "\${pfx}.model_construction_reads.txt" ]; then
+      sort -u "\${pfx}.model_construction_reads.txt" -o "\${pfx}.model_construction_reads.txt"
+    else
+      touch "\${pfx}.model_construction_reads.txt"
+    fi
+    if [ -f "\${pfx}.read_assignments.tsv" ]; then
+      gzip "\${pfx}.read_assignments.tsv"
+    fi
   done
-  tar -czf ${sample_id}.tar ${sample_id}/
-  rm -rf ${sample_id}/
+
+  # Split count TSVs by chromosome and CB group:
+  # split/<sample>.<chr>/<sample>.<chr>.<group>.{transcript,gene}_grouped_tag_CB_counts.linear.tsv
+  # With a cb_grouping file, CBs it does not list are dropped; without one, every CB goes to ${params.default_group}.
+  if [ -s split/feat_to_chr.tsv ]; then
+    for kind in transcript gene; do
+      count_tsv="\${out_prefix}.\${kind}_grouped_tag_CB_counts.linear.tsv"
+      [ -f "\${count_tsv}" ] || continue
+      awk -v sid="${sample_id}" -v sfx=".\${kind}_grouped_tag_CB_counts.linear.tsv" -v cbg="${cb_grouping}" -v dflt="${params.default_group}" '
+        BEGIN {
+          FS="\\t"; OFS="\\t"
+          if (cbg != "NO_GROUPING") {
+            while ((getline line < cbg) > 0) { sub(/\\r\$/, "", line); split(line, a, "\\t"); if (a[1] != "") grp[a[1]]=a[2] }
+            close(cbg)
+          }
+        }
+        NR==FNR { feat_chr[\$1]=\$2; next }
+        FNR==1  { col_hdr=\$0; next }
+        \$1 in feat_chr {
+          if (cbg == "NO_GROUPING") g=dflt
+          else if (\$2 in grp) g=grp[\$2]
+          else next
+          chr=feat_chr[\$1]
+          outf="split/" sid "." chr "/" sid "." chr "." g sfx
+          if (!(outf in seen)) { seen[outf]=1; print col_hdr > outf }
+          print > outf
+        }
+      ' split/feat_to_chr.tsv "\${count_tsv}"
+    done
+  fi
+
+  for chr in "\${chroms[@]}"; do
+    tar -czf "${sample_id}.\${chr}.tar" -C split "${sample_id}.\${chr}"
+  done
+  rm -rf ${sample_id}/ split/
   """
 }
 
@@ -661,7 +686,8 @@ process replace_novel_names_firstPass_singlenovelname {
     afterScript "rm -rf ${sample_id}.${chrom}_renamed/ ${sample_id}/"
 
     input:
-      tuple val(chrom), val(sample_id), path(isoquant_tar)
+      // cb_grouping: TSV of CB<TAB>group, or NO_GROUPING (all cells go to params.default_group)
+      tuple val(chrom), val(sample_id), path(isoquant_tar), val(cb_grouping)
 
     output:
         tuple val(chrom), val(sample_id), path("${sample_id}.${chrom}_renamed.tar")
@@ -736,6 +762,33 @@ process replace_novel_names_firstPass_singlenovelname {
       grep -v -e "__ambiguous" -e "__no_feature" -e "__not_aligned" "\${output_f_withknown}" > "\${output_f_noknown}"
     fi
 
+    # Split the (renamed) grouped counts by CB group:
+    # <sample>.<chrom>.<group>.discovered_{transcript,gene}_grouped_tag_CB_counts.linear.tsv
+    # With a cb_grouping file, CBs it does not list are dropped; without one, every CB goes to ${params.default_group}.
+    for kind in transcript gene; do
+      sfx=".discovered_\${kind}_grouped_tag_CB_counts.linear.tsv"
+      f="\${output_dir}${sample_id}.${chrom}\${sfx}"
+      [ -e "\$f" ] || continue
+      awk -v pfx="\${output_dir}${sample_id}.${chrom}." -v sfx="\${sfx}" -v cbg="${cb_grouping}" -v dflt="${params.default_group}" '
+        BEGIN {
+          FS="\\t"
+          if (cbg != "NO_GROUPING") {
+            while ((getline line < cbg) > 0) { sub(/\\r\$/, "", line); split(line, a, "\\t"); if (a[1] != "") grp[a[1]]=a[2] }
+            close(cbg)
+          }
+        }
+        FNR==1 { col_hdr=\$0; next }
+        {
+          if (cbg == "NO_GROUPING") g=dflt
+          else if (\$2 in grp) g=grp[\$2]
+          else next
+          outf=pfx g sfx
+          if (!(outf in seen)) { seen[outf]=1; print col_hdr > outf }
+          print > outf
+        }
+      ' "\$f"
+    done
+
     # --dereference resolves symlinks created for unchanged files so the tar contains real content
     tar --dereference -czf ${sample_id}.${chrom}_renamed.tar ${sample_id}.${chrom}_renamed/
     """
@@ -772,20 +825,23 @@ label 'model_construction_bam'
 
 process create_model_construction_bam_perChr {
   label 'model_construction_bam'
-  tag "${chrom}"
+  tag "${group}__${chrom}"
 
-  afterScript "rm -f *.${chrom}.model_construction_reads.tmp.bam *.${chrom}.model_construction_reads.txt"
+  afterScript "rm -f *.${chrom}.model_construction_reads.tmp.bam *.${chrom}.model_construction_reads.txt *.${chrom}.barcodes.txt"
 
   input:
-      tuple val(chrom), val(sample_ids), path(firstpass_tars), path(bams)
+      // One (group, chrom): every sample with cells in the group, its first-pass tar for this chromosome,
+      // its BAM + index and its cb_grouping file (NO_GROUPING when the run is ungrouped)
+      tuple val(group), val(chrom), val(sample_ids), path(firstpass_tars), path(bams), path(bais), val(cb_groupings)
       val(exclusion_bed_f)
   output:
-      tuple val(chrom), path("${chrom}.model_construction_reads.bam"), path("${chrom}.model_construction_reads.bam.bai")
+      tuple val(group), val(chrom), path("${group}.${chrom}.model_construction_reads.bam"), path("${group}.${chrom}.model_construction_reads.bam.bai")
   script:
   """
   sample_ids=(${sample_ids.join(' ')})
   firstpass_tars=(${firstpass_tars.join(' ')})
   bams=(${bams.join(' ')})
+  cb_groupings=(${cb_groupings.join(' ')})
 
   temp_bams=()
   for i in \$(seq 0 \$((\${#sample_ids[@]}-1))); do
@@ -796,20 +852,28 @@ process create_model_construction_bam_perChr {
     reads_list="\${sample_id}.${chrom}.model_construction_reads.txt"
     temp_bam="\${sample_id}.${chrom}.model_construction_reads.tmp.bam"
 
+    # Keep only this group's cells when the run is grouped
+    cb_filter=()
+    if [ "\${cb_groupings[\$i]}" != "NO_GROUPING" ]; then
+      barcodes="\${sample_id}.${chrom}.barcodes.txt"
+      awk -F'\\t' -v g="${group}" '{ sub(/\\r\$/, "") } \$2==g { print \$1 }' "\${cb_groupings[\$i]}" > "\${barcodes}"
+      cb_filter=(-D "CB:\${barcodes}")
+    fi
+
     tar -xzf "\${tar_f}" -O --wildcards "*.${chrom}.model_construction_reads.txt" > "\${reads_list}" 2>/dev/null || true
     if [ -s "\${reads_list}" ]; then
       if [ -n "${exclusion_bed_f}" ]; then
-        samtools view -@ ${task.cpus} -N "\${reads_list}" -h -b "\${bam}" | bedtools intersect -v -abam - -b ${exclusion_bed_f} > "\${temp_bam}"
+        samtools view -@ ${task.cpus} -N "\${reads_list}" \${cb_filter[@]+"\${cb_filter[@]}"} -h -b "\${bam}" ${chrom} | bedtools intersect -v -abam - -b ${exclusion_bed_f} > "\${temp_bam}"
       else
-        samtools view -@ ${task.cpus} -N "\${reads_list}" -h -bo "\${temp_bam}" "\${bam}"
+        samtools view -@ ${task.cpus} -N "\${reads_list}" \${cb_filter[@]+"\${cb_filter[@]}"} -h -bo "\${temp_bam}" "\${bam}" ${chrom}
       fi
     else
       samtools view -@ ${task.cpus} -H -bo "\${temp_bam}" "\${bam}"
     fi
     temp_bams+=("\${temp_bam}")
   done
-  samtools merge -@ ${task.cpus} -f "${chrom}.model_construction_reads.bam" "\${temp_bams[@]}"
-  samtools index -@ ${task.cpus} "${chrom}.model_construction_reads.bam"
+  samtools merge -@ ${task.cpus} -f "${group}.${chrom}.model_construction_reads.bam" "\${temp_bams[@]}"
+  samtools index -@ ${task.cpus} "${group}.${chrom}.model_construction_reads.bam"
   """
 }
 
@@ -819,13 +883,13 @@ process run_isoquant_chunked_merged {
     afterScript "rm -rf ${programmaticRegion}/"
 
     input:
-        tuple val(chrom), path(bam), path(bai), val(formattedRegion), val(programmaticRegion)
+        tuple val(group), val(chrom), path(bam), path(bai), val(formattedRegion), val(programmaticRegion)
         val(genedb)
         val(fasta)
         val(fai)
 
     output:
-        tuple val(chrom), val(programmaticRegion), path("${programmaticRegion}.tar")
+        tuple val(group), val(chrom), val(programmaticRegion), path("${programmaticRegion}.tar")
 
     script:
     """
