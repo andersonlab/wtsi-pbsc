@@ -15,7 +15,7 @@ process create_genedb_fasta_perChr {
 }
 
 // NOTE: not used by isoquant_twopass. Supplementary alignments are removed upstream
-// (PBMM2 / SPLIT_BAM_SINTO .nosupplementary.bam), and those BAMs are what IsoQuant gets.
+// (PBMM2 / RETAG_SPLIT_BAM .nosupplementary.bam), and those BAMs are what IsoQuant gets.
 process preprocess_bam {
 
   label 'micro_multithread_job'

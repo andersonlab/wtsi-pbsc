@@ -1,6 +1,6 @@
 process MOKING_VIREO {
     label 'cellsnp'
-    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
+    container 'docker://omarelgarwany/lori-deconv:1'
 
     input:
         tuple val(sample_id), path(bam), path(bam_bai), path(barcodes), path(input_vcf)
@@ -8,7 +8,7 @@ process MOKING_VIREO {
         tuple val(sample_id), path("GT_donors.vireo.vcf.gz"), emit: sample_donor_vcf//, path("vireo__${sample_id}/GT_donors.vireo.vcf.gz.csi"), emit: sample_donor_vcf
         tuple val(sample_id), path("donor_ids.tsv"), emit: sample_donor_ids
         // Same format as VIREO's bc_list (barcode<TAB><sample>_donorN) so that
-        // single-donor pools are split by SPLIT_BAM_SINTO exactly like multi-donor pools.
+        // single-donor pools are split by SINTO_FILTERBARCODES / RETAG_SPLIT_BAM exactly like multi-donor pools.
         tuple val(sample_id), path("${sample_id}.bc_list.txt.gz"), emit: barcode_list
 
     script:

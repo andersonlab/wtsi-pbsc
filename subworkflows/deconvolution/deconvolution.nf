@@ -1,7 +1,7 @@
 include {DONOR_ASSIGNMENT} from '../donor_assignment/donor_assignment.nf'
 include { MPILEUP; MPILEUP as MPILEUP_ND; CELLSNP; VIREO; SUBSET_VCF; SUBSET_VCF as SUBSET_VCF_ND; CHECK_VIREO; COMBINE_POOL_LOGS }  from '../../modules/deconvolution.nf'
 //include {GET_BARCODES; SPLIT_BAM; INDEX_SPLIT_BAM} from '../../modules/split_bam.nf'
-include {SPLIT_BAM_SINTO; INDEX_SPLIT_BAM; INDEX_SPLIT_BAM as INDEX_SPLIT_BAM_SUPPLEMENTARY; INDEX_SPLIT_BAM as INDEX_SPLIT_BAM_NOSUPPLEMENTARY} from '../../modules/split_bam.nf'
+include {SINTO_FILTERBARCODES; RETAG_SPLIT_BAM; INDEX_SPLIT_BAM; INDEX_SPLIT_BAM as INDEX_SPLIT_BAM_SUPPLEMENTARY; INDEX_SPLIT_BAM as INDEX_SPLIT_BAM_NOSUPPLEMENTARY} from '../../modules/split_bam.nf'
 include {MOKING_VIREO} from '../../modules/moking_vireo.nf'
 
 workflow DECONVOLUTION {
@@ -42,7 +42,7 @@ workflow DECONVOLUTION {
 
     // Multi-donor pools are deconvolved with cellsnp + vireo. Single-donor pools get a
     // mock vireo result (all barcodes -> <sample>_donor0). Both then go through the
-    // same SPLIT_BAM_SINTO / INDEX_SPLIT_BAM steps, so outputs are named and tagged identically.
+    // same SINTO_FILTERBARCODES / RETAG_SPLIT_BAM / INDEX_SPLIT_BAM steps, so outputs are named and tagged identically.
     combined_ch_deconv =  mapped_reads.combine(sampleNames_nrDons, by: 0)
     combined_ch_deconv.filter { experiment, bam, bai, npooled -> npooled == '1' }.map { experiment, bam, bai, _ -> [experiment, bam, bai] }.set{not_for_deconv}
     combined_ch_deconv.filter { experiment, bam, bai, npooled -> npooled != '1' }.map { experiment, bam, bai, _ -> [experiment, bam, bai] }.set{for_deconv}
@@ -78,21 +78,23 @@ workflow DECONVOLUTION {
         // COMBINE_FAILED_POOLS(failed_ids)
         mapped_reads = mapped_reads.join(passed_ids_all)
     }
-    SPLIT_BAM_SINTO(mapped_reads)
+    // sinto runs in its own public image (no samtools there); the retag/split/index step runs in lori-general
+    SINTO_FILTERBARCODES(mapped_reads)
+    RETAG_SPLIT_BAM(SINTO_FILTERBARCODES.out.split_bams.join(mapped_reads.map { pool_id, bam, bai, barcode_list -> [pool_id, barcode_list] }))
 
     // A pool with one donor BAM emits a single Path, not a List. Calling .collect on a Path
     // iterates its directory components (lustre, scratch124, ...), so wrap it in a list first.
-    donor_bams = SPLIT_BAM_SINTO.out.donor_bams.flatMap { val, paths ->
+    donor_bams = RETAG_SPLIT_BAM.out.donor_bams.flatMap { val, paths ->
       (paths instanceof List ? paths : [paths]).collect { p -> tuple(p.simpleName, p) } }
     INDEX_SPLIT_BAM(donor_bams)
     fullBam_ch = INDEX_SPLIT_BAM.out.donor_bams
 
-    donor_supplementary_bams = SPLIT_BAM_SINTO.out.donor_supplementary_bams.flatMap { val, paths ->
+    donor_supplementary_bams = RETAG_SPLIT_BAM.out.donor_supplementary_bams.flatMap { val, paths ->
       (paths instanceof List ? paths : [paths]).collect { p -> tuple(p.simpleName, p) } }
     INDEX_SPLIT_BAM_SUPPLEMENTARY(donor_supplementary_bams)
     supplementaryBam_ch = INDEX_SPLIT_BAM_SUPPLEMENTARY.out.donor_bams
 
-    donor_nosupplementary_bams = SPLIT_BAM_SINTO.out.donor_nosupplementary_bams.flatMap { val, paths ->
+    donor_nosupplementary_bams = RETAG_SPLIT_BAM.out.donor_nosupplementary_bams.flatMap { val, paths ->
       (paths instanceof List ? paths : [paths]).collect { p -> tuple(p.simpleName, p) } }
     INDEX_SPLIT_BAM_NOSUPPLEMENTARY(donor_nosupplementary_bams)
     nosupplementaryBam_ch = INDEX_SPLIT_BAM_NOSUPPLEMENTARY.out.donor_bams

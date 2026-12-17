@@ -1,9 +1,35 @@
-process SPLIT_BAM_SINTO {
+// Step 1 of the BAM split: only sinto, in the public BioContainers image (sinto + pysam,
+// no samtools). Writes one BAM per barcode group (<pool>_donorN) into sinto_out/.
+process SINTO_FILTERBARCODES {
     label 'split_bam_sinto'
-    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
+    container 'docker://quay.io/biocontainers/sinto@sha256:2036bb97767d81ab38217d51f020f11de518d80222b876a71f0d7cf5dfc00714'
 
     input:
     tuple val(pool_id), path(bam), path(bai), path(barcode_list)
+
+    output:
+    tuple val(pool_id), path("sinto_out/*.bam"), emit: split_bams
+    path "versions.yml", emit: versions
+
+    script:
+    """
+    sinto filterbarcodes -b ${bam} -c ${barcode_list} -p ${task.cpus} --outdir sinto_out
+
+    cat <<-END_VERSIONS > versions.yml
+    "${task.process}":
+        sinto: \$(sinto --version)
+    END_VERSIONS
+    """
+}
+
+// Step 2 of the BAM split: rewrite CB tags and read names, split supplementary /
+// non-supplementary alignments and index. Needs samtools and GNU awk (lori-general).
+process RETAG_SPLIT_BAM {
+    label 'split_bam_sinto'
+    container 'docker://omarelgarwany/lori-general:2'
+
+    input:
+    tuple val(pool_id), path(sinto_bams, stageAs: "sinto_out/*"), path(barcode_list)
 
     output:
     tuple val(pool_id), path("split_bam/*.bam"), emit: donor_bams
@@ -13,7 +39,6 @@ process SPLIT_BAM_SINTO {
 
     script:
     """
-    sinto filterbarcodes -b ${bam} -c ${barcode_list} -p ${task.cpus} --outdir split_bam
     all_barcode_groups=\$(zcat ${barcode_list} | cut -f 2 | sort | uniq)
     mkdir -p split_bam/supplementary split_bam/nosupplementary
     for barcode_group in \${all_barcode_groups}; do
@@ -21,9 +46,8 @@ process SPLIT_BAM_SINTO {
         # barcode_group is <pool>_donorN. CB tags and read names already end in _<pool> (added by
         # DEDUP_READS), so -r replaces that suffix instead of stacking it: BC_<pool> -> BC_<pool>_donorN.
         # A bare BC (e.g. user-supplied BAMs) also becomes BC_<pool>_donorN.
-        bash ${baseDir}/scripts/append_to_tag.sh -i split_bam/\${barcode_group}.bam -t CB:Z -s \${barcode_group} -r ${pool_id} -O sam | bash ${baseDir}/scripts/append_to_readname.sh -s \${barcode_group} -r ${pool_id} -O bam -o split_bam/\${barcode_group}.tmp.bam -n
+        bash ${baseDir}/scripts/append_to_tag.sh -i sinto_out/\${barcode_group}.bam -t CB:Z -s \${barcode_group} -r ${pool_id} -O sam | bash ${baseDir}/scripts/append_to_readname.sh -s \${barcode_group} -r ${pool_id} -O bam -o split_bam/\${barcode_group}.bam -n
 
-        mv split_bam/\${barcode_group}.tmp.bam split_bam/\${barcode_group}.bam
         samtools index -@ ${task.cpus} split_bam/\${barcode_group}.bam
 
         samtools view -@ ${task.cpus} -h -f 2048 -bo split_bam/supplementary/\${barcode_group}.supplementary.bam split_bam/\${barcode_group}.bam
@@ -34,7 +58,7 @@ process SPLIT_BAM_SINTO {
     done
     cat <<-END_VERSIONS > versions.yml
     "${task.process}":
-        sinto: \$(sinto --version)
+        samtools: \$(samtools --version | head -n 1)
     END_VERSIONS
     """
 }
@@ -42,7 +66,7 @@ process SPLIT_BAM_SINTO {
 
 process INDEX_SPLIT_BAM {
     label 'index_bam'
-    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
+    container 'docker://omarelgarwany/lori-deconv:1'
     publishDir  path: "${params.results_output}deconvolution/bam/",
           pattern: "*.bam",
           mode: 'copy',
