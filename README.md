@@ -410,7 +410,7 @@ Defaults are from `conf/default_params.conf`. Parameters marked "site-specific" 
 
 ## Containers
 
-Containers are set per process, by the `container` line in each module under `modules/`. Images are pulled by Singularity on first use and cached in `--singularity_cachedir`. The Pfam annotation steps (`pfam_annotation_wf`) and `customPublish` have no container and use the software available on the compute node.
+Containers are set per process and images are pulled by Singularity on first use and cached in `--singularity_cachedir`. We haven't added container directives for the Pfam workflow yet. For the two Dockerhub images, you will find a full software inventory and links to licenses in the images' description box.
 
 | Container | Contents | Link |
 |---|---|---|
