@@ -1,5 +1,6 @@
 process SQANTI3_QC_SPLIT {
     label 'sqanti3_qc_split'
+    container 'docker://omarelgarwany/lori-general:2'
 
     input:
       path(input_gtf_f)

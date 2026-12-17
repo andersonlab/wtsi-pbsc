@@ -183,6 +183,7 @@ process run_isoquant_chunked {
 
 process replace_novel_names {
     label 'micro_job'
+    container 'docker://omarelgarwany/lori-general:2'
     tag "${programmaticRegion}"
     afterScript "rm -rf ${programmaticRegion}_renamed/ ${programmaticRegion}/"
 
@@ -295,6 +296,7 @@ process collect_counts_as_mtx {
 
 process collect_counts_as_mtx_perChr {
     label 'counts_collect'
+    container 'docker://omarelgarwany/lori-general:2'
     tag "${group}__${chrom}"
     // Grouped runs (cb_grouping) publish under results/<group>/, ungrouped runs under results/
     publishDir { "${params.results_output}results/${grouped ? group + '/' : ''}counts/${count_type}/MTX/" }, mode: 'copy', overwrite: true
@@ -366,6 +368,7 @@ process collect_counts_as_mtx_perChr {
 
 process collect_mtx_as_h5ad {
     label 'counts_collect'
+    container 'docker://omarelgarwany/lori-general:2'
     tag "${prefix}"
     publishDir "${publish_dir}", mode: 'copy', overwrite: true
 
@@ -386,6 +389,7 @@ process collect_mtx_as_h5ad {
 ///Note that there shouldn't be any duplicates in GTFs for non-overlapping regions
 process collect_gtfs {
     label 'collect_gtfs'
+    container 'docker://omarelgarwany/lori-general:2'
     publishDir "${publish_dir}", mode: 'copy', overwrite: true
     input:
         path(renamed_tars)
@@ -455,6 +459,7 @@ process format_intron_exon_grouped_counts {
 }
 process format_intron_exon_grouped_counts_perChr {
     label 'small_job'
+    container 'docker://omarelgarwany/lori-general:2'
     tag "${prefix}"
 
     input:
@@ -508,6 +513,7 @@ process run_isoquant_perChr {
 /////////Two-pass IsoQuant///////////
 process run_isoquant_firstPass {
 label 'isoquant_firstPass'
+container 'docker://omarelgarwany/lori-general:2'
 tag "${sample_id}__${chrom}"
 afterScript "rm -rf ${sample_id}/"
 
@@ -544,6 +550,7 @@ afterScript "rm -rf ${sample_id}/"
 }
 process run_isoquant_firstPass_perSample {
 label 'isoquant_firstPass_perSample'
+container 'docker://omarelgarwany/lori-general:2'
 tag "${sample_id}"
 afterScript "rm -rf ${sample_id}/ split/"
 
@@ -656,6 +663,7 @@ afterScript "rm -rf ${sample_id}/ split/"
 ////////////////////
 process run_isoquant_firstPass_withmodelconstruction {
 label 'isoquant_firstPass_withmodelconstruction'
+container 'docker://omarelgarwany/lori-general:2'
 tag "${sample_id}__${chrom}"
 afterScript "rm -rf ${sample_id}/"
 
@@ -682,6 +690,7 @@ afterScript "rm -rf ${sample_id}/"
 
 process replace_novel_names_firstPass_singlenovelname {
     label 'micro_job'
+    container 'docker://omarelgarwany/lori-general:2'
     tag "${sample_id}__${chrom}"
     afterScript "rm -rf ${sample_id}.${chrom}_renamed/ ${sample_id}/"
 
@@ -800,6 +809,7 @@ process replace_novel_names_firstPass_singlenovelname {
 
 process create_model_construction_bam {
 label 'model_construction_bam'
+container 'docker://omarelgarwany/lori-general:2'
 
   input:
       tuple val(chrom), val(sample_id),path(read_assignment_f), path(bam)
@@ -825,6 +835,7 @@ label 'model_construction_bam'
 
 process create_model_construction_bam_perChr {
   label 'model_construction_bam'
+  container 'docker://omarelgarwany/lori-general:2'
   tag "${group}__${chrom}"
 
   afterScript "rm -f *.${chrom}.model_construction_reads.tmp.bam *.${chrom}.model_construction_reads.txt *.${chrom}.barcodes.txt"
@@ -879,6 +890,7 @@ process create_model_construction_bam_perChr {
 
 process run_isoquant_chunked_merged {
     label 'isoquant_chunked'
+    container 'docker://omarelgarwany/lori-general:2'
     tag "${programmaticRegion}"
     afterScript "rm -rf ${programmaticRegion}/"
 

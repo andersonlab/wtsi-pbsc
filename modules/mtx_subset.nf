@@ -1,5 +1,6 @@
 process MTX_SUBSET {
     label 'small_job'
+    container 'docker://omarelgarwany/lori-general:2'
 
     publishDir "${params.results_output}results/counts_sqanti3/", mode: 'copy', overwrite: true
 

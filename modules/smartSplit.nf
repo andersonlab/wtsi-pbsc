@@ -65,6 +65,7 @@ process suggest_splits_binarySearch {
 
 process find_mapped_and_unmapped_regions_perChr {
   label 'find_mapped_unmapped_regions'
+  container 'docker://omarelgarwany/lori-general:2'
   tag "${group}__${chrom}"
 
   input:
@@ -86,6 +87,7 @@ process find_mapped_and_unmapped_regions_perChr {
 
 process suggest_splits_binarySearch_merged {
   label 'suggest_splits'
+  container 'docker://omarelgarwany/lori-general:2'
   tag "${group}__${chrom}"
   input:
     tuple val(group), val(chrom), path(bam), path(bai), path(unmapped_regions_bed)
@@ -111,6 +113,7 @@ process suggest_splits_binarySearch_merged {
 
 process split_bam_perChunk {
   label 'micro_multithread_job'
+  container 'docker://omarelgarwany/lori-general:2'
   tag "${programmaticRegion}"
   input:
     tuple val(group), val(chrom), path(bam), path(bai), val(formattedRegion), val(programmaticRegion)
