@@ -2,7 +2,7 @@ include {DONOR_ASSIGNMENT} from '../donor_assignment/donor_assignment.nf'
 include { MPILEUP; MPILEUP as MPILEUP_ND; CELLSNP; VIREO; SUBSET_VCF; SUBSET_VCF as SUBSET_VCF_ND; CHECK_VIREO; COMBINE_POOL_LOGS }  from '../../modules/deconvolution.nf'
 //include {GET_BARCODES; SPLIT_BAM; INDEX_SPLIT_BAM} from '../../modules/split_bam.nf'
 include {SINTO_FILTERBARCODES; RETAG_SPLIT_BAM; INDEX_SPLIT_BAM; INDEX_SPLIT_BAM as INDEX_SPLIT_BAM_SUPPLEMENTARY; INDEX_SPLIT_BAM as INDEX_SPLIT_BAM_NOSUPPLEMENTARY} from '../../modules/split_bam.nf'
-include {MOKING_VIREO} from '../../modules/moking_vireo.nf'
+include {MOCK_VIREO} from '../../modules/mock_vireo.nf'
 
 workflow DECONVOLUTION {
   take:
@@ -56,9 +56,9 @@ workflow DECONVOLUTION {
 
     MPILEUP_ND(not_for_deconv, params.genome_fasta_f)
     SUBSET_VCF_ND(MPILEUP_ND.out, params.subset_regions_bed)
-    MOKING_VIREO(SUBSET_VCF_ND.out)
+    MOCK_VIREO(SUBSET_VCF_ND.out)
 
-    all_barcode_lists = VIREO.out.barcode_list.mix(MOKING_VIREO.out.barcode_list)
+    all_barcode_lists = VIREO.out.barcode_list.mix(MOCK_VIREO.out.barcode_list)
     mapped_reads = mapped_reads.combine(all_barcode_lists, by: 0)
     if (params.vireo_check=="TRUE"){
         CHECK_VIREO(VIREO.out.vireo_results)
@@ -70,7 +70,7 @@ workflow DECONVOLUTION {
         .set { vireo_check }
         passed_ids = vireo_check.passed.map { sid, f -> sid }
         // Single-donor pools never go through CHECK_VIREO; let them through the gate.
-        passed_ids_all = passed_ids.mix(MOKING_VIREO.out.barcode_list.map { sid, f -> sid })
+        passed_ids_all = passed_ids.mix(MOCK_VIREO.out.barcode_list.map { sid, f -> sid })
         failed_ids = vireo_check.failed.map { sid, f -> f }
         failed_ids = failed_ids.collect()
         // UPDATE: 01/12/2026 added renamed the process that collected failed pools to COMBINE_POOL_LOGS. Behaviour now changes to collecting everything into the final log file not just failed
@@ -100,11 +100,11 @@ workflow DECONVOLUTION {
     nosupplementaryBam_ch = INDEX_SPLIT_BAM_NOSUPPLEMENTARY.out.donor_bams
     if (params.run_gtcheck== 'TRUE' || params.run_barcode_check == 'TRUE') {
         if (params.vireo_check=="TRUE"){
-            sample_vcf= VIREO.out.sample_donor_vcf.join(passed_ids).mix(MOKING_VIREO.out.sample_donor_vcf)
-            sample_donor_ids=VIREO.out.sample_donor_ids.join(passed_ids).mix(MOKING_VIREO.out.sample_donor_ids)
+            sample_vcf= VIREO.out.sample_donor_vcf.join(passed_ids).mix(MOCK_VIREO.out.sample_donor_vcf)
+            sample_donor_ids=VIREO.out.sample_donor_ids.join(passed_ids).mix(MOCK_VIREO.out.sample_donor_ids)
         }else{
-            sample_vcf= VIREO.out.sample_donor_vcf.mix(MOKING_VIREO.out.sample_donor_vcf)
-            sample_donor_ids=VIREO.out.sample_donor_ids.mix(MOKING_VIREO.out.sample_donor_ids)
+            sample_vcf= VIREO.out.sample_donor_vcf.mix(MOCK_VIREO.out.sample_donor_vcf)
+            sample_donor_ids=VIREO.out.sample_donor_ids.mix(MOCK_VIREO.out.sample_donor_ids)
         }
         sample_donor_ids.collectFile(name: 'vireo_map.tsv', newLine: true) { sample_id, file_path ->
           "${sample_id}\t${file_path}"

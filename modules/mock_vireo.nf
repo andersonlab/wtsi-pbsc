@@ -1,4 +1,4 @@
-process MOKING_VIREO {
+process MOCK_VIREO {
     label 'cellsnp'
     container 'docker://omarelgarwany/lori-deconv:1'
 
