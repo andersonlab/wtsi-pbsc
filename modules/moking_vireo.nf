@@ -1,6 +1,6 @@
 process MOKING_VIREO {
     label 'cellsnp'
-    container "/software/hgi/containers/yascp/yascp.cog.sanger.ac.uk-public-yascp_qc_jan_2025.sif"
+    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
 
     input:
         tuple val(sample_id), path(bam), path(bam_bai), path(barcodes), path(input_vcf)

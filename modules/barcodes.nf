@@ -1,5 +1,6 @@
 process BARCODE_CORRECTION {
     label 'barcodes'
+    container 'docker://omarelgarwany/lori-general:2'
     publishDir "${params.results_output}qc/correct", mode: 'copy', pattern: '*.json, *.corrected.sorted.tsv'
     publishDir "${params.results_output}qc/correct", mode: 'copy', pattern: '*.dropped_barcodes.txt'
 
@@ -71,6 +72,7 @@ process BARCODE_CORRECTION {
 
 process GET_BARCODES {
     label 'process_low'
+    container 'docker://omarelgarwany/lori-general:2'
     
     input:
     tuple val(sample), path(bam)
@@ -92,6 +94,7 @@ process GET_BARCODES {
 
 process SUBSET_BAM {
     label 'subset_bam'
+    container 'docker://omarelgarwany/lori-general:2'
        
     input:
         tuple val(sample), path(bam), path(barcodes)
@@ -112,6 +115,7 @@ process SUBSET_BAM {
 //DELETE subset_bam_with_bai
 process subset_bam_with_bai {
     label 'subset_bam'
+    container 'docker://omarelgarwany/lori-general:2'
        
     input:
         tuple val(sample), path(bam), path(bai), path(barcodes)
@@ -132,6 +136,7 @@ process subset_bam_with_bai {
 
 process DEDUP_READS {
     label 'deduplication'
+    container 'docker://omarelgarwany/lori-general:2'
 
     input:
         tuple val(sample_id), path(barcode_corrected_chunk_bam)
@@ -156,6 +161,7 @@ process DEDUP_READS {
 
 process COMBINE_DEDUPS {
     label 'combine_bams'
+    container 'docker://omarelgarwany/lori-general:2'
     publishDir "${params.results_output}qc/dedup", mode: 'copy'
 
     input:
@@ -176,6 +182,7 @@ process COMBINE_DEDUPS {
 
 process COMBINE_MAPPED {
     label 'combine_bams'
+    container 'docker://omarelgarwany/lori-general:2'
     publishDir "${params.results_output}qc/mapped", mode: 'copy'
 
     input:
@@ -196,6 +203,7 @@ process COMBINE_MAPPED {
 
 process COMBINE_MAPPED_SUPPLEMENTARY {
     label 'combine_bams'
+    container 'docker://omarelgarwany/lori-general:2'
     publishDir "${params.results_output}qc/mapped", mode: 'copy'
 
     input:
@@ -215,6 +223,7 @@ process COMBINE_MAPPED_SUPPLEMENTARY {
 
 process COMBINE_MAPPED_NOSUPPLEMENTARY {
     label 'combine_bams'
+    container 'docker://omarelgarwany/lori-general:2'
     publishDir "${params.results_output}qc/mapped", mode: 'copy'
 
     input:
@@ -234,6 +243,7 @@ process COMBINE_MAPPED_NOSUPPLEMENTARY {
 
 process BAM_STATS {
     label 'bam_stats'
+    container 'docker://omarelgarwany/lori-general:2'
     publishDir "${params.results_output}qc/dedup", mode: 'copy'
 
     input:

@@ -1,5 +1,6 @@
 process PBMM2 {
     label 'map_reads'
+    container 'docker://omarelgarwany/lori-general:2'
     //publishDir "${params.results_output}qc/mapped", mode: 'copy'
 
     input:

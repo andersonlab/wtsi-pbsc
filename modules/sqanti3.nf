@@ -16,6 +16,7 @@ process SQANTI3_QC_SPLIT {
 
 process SQANTI3_QC_CHUNK {
     label 'sqanti3_qc_chunk'
+    container 'docker://quay.io/biocontainers/sqanti3@sha256:3bd6ec96b3f1c9cae69cfef54ba0522b7d99efa7ebb0ff6a611841aa6784f74c'
 
     input:
       path(chunk_gtf)
@@ -32,6 +33,9 @@ process SQANTI3_QC_CHUNK {
 
     script:
       """
+        # BioContainers sqanti3:6.0.1 ships libbz2.so.1.0, but SQANTI3's bundled gtfToGenePred needs libbz2.so.1
+        mkdir -p libfix && ln -sf /usr/local/lib/libbz2.so.1.0 libfix/libbz2.so.1
+        export LD_LIBRARY_PATH=\$PWD/libfix\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}
         CHUNK_IDX=\$(basename ${chunk_gtf} .gtf | sed 's/^chunk_//')
         mkdir -p qc_chunk_\${CHUNK_IDX}
         export OMP_NUM_THREADS=${task.cpus}
@@ -46,6 +50,7 @@ process SQANTI3_QC_CHUNK {
 
 process SQANTI3_QC_COMBINE {
     label 'sqanti3_qc_combine'
+    container 'docker://quay.io/biocontainers/sqanti3@sha256:3bd6ec96b3f1c9cae69cfef54ba0522b7d99efa7ebb0ff6a611841aa6784f74c'
 
     publishDir (params.sqanti3_output_dir ?: "${params.results_output}results/transcript_info/sqanti3/"), mode: 'copy', overwrite: true
 
@@ -67,6 +72,9 @@ process SQANTI3_QC_COMBINE {
 
     script:
       """
+        # BioContainers sqanti3:6.0.1 ships libbz2.so.1.0, but SQANTI3's bundled gtfToGenePred needs libbz2.so.1
+        mkdir -p libfix && ln -sf /usr/local/lib/libbz2.so.1.0 libfix/libbz2.so.1
+        export LD_LIBRARY_PATH=\$PWD/libfix\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}
         python ${baseDir}/scripts/sqanti3_qc_combine.py \
               --isoforms ${input_gtf_f} --refGTF ${ref_gtf_f} --refFasta ${genome_fasta_f} \
               --chunks ${num_chunks} -t ${task.cpus} \
@@ -77,6 +85,7 @@ process SQANTI3_QC_COMBINE {
 
 process SQANTI3_FILTER {
   label 'sqanti3_filter'
+  container 'docker://quay.io/biocontainers/sqanti3@sha256:3bd6ec96b3f1c9cae69cfef54ba0522b7d99efa7ebb0ff6a611841aa6784f74c'
 
   publishDir (params.sqanti3_output_dir ?: "${params.results_output}results/transcript_info/sqanti3/"), mode: 'copy', overwrite: true
 
@@ -96,6 +105,9 @@ process SQANTI3_FILTER {
     path("sqanti3_filter/TD2"),                                       emit: filtered_td2_dir
   script:
   """
+  # BioContainers sqanti3:6.0.1 ships libbz2.so.1.0, but SQANTI3's bundled gtfToGenePred needs libbz2.so.1
+  mkdir -p libfix && ln -sf /usr/local/lib/libbz2.so.1.0 libfix/libbz2.so.1
+  export LD_LIBRARY_PATH=\$PWD/libfix\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}
   sqanti3_filter.py rules --sqanti_class ${classification_f} \
       -j ${sqanti_filter_json} -d sqanti3_filter/ --filter_gtf ${corrected_gtf_f} --filter_faa ${corrected_faa} --cpus ${task.cpus} --skip_report
   python ${baseDir}/scripts/gtf_subset.py -g ${corrected_gtf_f} -i sqanti3_filter/${prefix}_pass_isoforms.txt -o sqanti3_filter/${prefix}_corrected.filtered.gtf

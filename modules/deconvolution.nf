@@ -2,7 +2,7 @@
 
 process MPILEUP {
     label 'mpileup'
-    container "/software/hgi/containers/yascp/yascp.cog.sanger.ac.uk-public-yascp_qc_jan_2025.sif"
+    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
     publishDir "${params.results_output}deconvolution/mpileup", mode: 'copy',
         saveAs: { filename -> (filename.endsWith('.bam') || filename.endsWith('.bai')) ? null : filename }
 
@@ -26,7 +26,7 @@ process MPILEUP {
 
 process SUBSET_VCF {
     label 'subset_vcf'
-    container "/software/hgi/containers/yascp/yascp.cog.sanger.ac.uk-public-yascp_qc_jan_2025.sif"
+    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
     publishDir "${params.results_output}deconvolution/mpileup", mode: 'copy',
         saveAs: { filename -> (filename.endsWith('.bam') || filename.endsWith('.bai')) ? null : filename }
 
@@ -45,7 +45,7 @@ process SUBSET_VCF {
 
 process CELLSNP {
     label 'cellsnp'
-    container "/software/hgi/containers/yascp/yascp.cog.sanger.ac.uk-public-yascp_qc_jan_2025.sif"
+    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
     publishDir "${params.results_output}deconvolution/cellsnp", mode: 'copy'
 
     input:
@@ -73,8 +73,8 @@ process CELLSNP {
 
 process VIREO {
     label 'deconvolution'
+    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
 
-    container "/software/hgi/containers/yascp/yascp.cog.sanger.ac.uk-public-yascp_qc_jan_2025.sif"
 
     publishDir "${params.results_output}deconvolution/vireo", mode: 'copy', pattern: "{vireo__*,barcodes__*.tsv}"
     
@@ -108,8 +108,8 @@ process VIREO {
 
 process CHECK_VIREO {
     label 'deconvolution'
+    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
 
-    container "/software/hgi/containers/yascp/yascp.cog.sanger.ac.uk-public-yascp_qc_jan_2025.sif"    
 
     input:
         tuple val(sample_id),path(vireo_dir)
@@ -172,6 +172,7 @@ EOF
 
 process COMBINE_POOL_LOGS{
   label 'combine_donor_asignments'
+  container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
   publishDir  path: "${params.results_output}deconvolution/",
           pattern: "pools_donor_count_mismatch_check.tsv",
           mode: 'copy',

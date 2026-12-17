@@ -1,5 +1,6 @@
 process SPLIT_BAM_SINTO {
     label 'split_bam_sinto'
+    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
 
     input:
     tuple val(pool_id), path(bam), path(bai), path(barcode_list)
@@ -41,6 +42,7 @@ process SPLIT_BAM_SINTO {
 
 process INDEX_SPLIT_BAM {
     label 'index_bam'
+    container 'docker://omarelgarwany/lori-deconv:PLACEHOLDER'
     publishDir  path: "${params.results_output}deconvolution/bam/",
           pattern: "*.bam",
           mode: 'copy',
