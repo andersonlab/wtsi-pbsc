@@ -66,7 +66,7 @@ process RETAG_SPLIT_BAM {
 
 process INDEX_SPLIT_BAM {
     label 'index_bam'
-    container 'docker://omarelgarwany/lori-deconv:1'
+    container 'docker://omarelgarwany/lori-deconv:2'
     publishDir  path: "${params.results_output}deconvolution/bam/",
           pattern: "*.bam",
           mode: 'copy',

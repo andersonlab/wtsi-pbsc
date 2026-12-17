@@ -1,7 +1,7 @@
 process BCFTOOLS_INDEX
 {
   label 'bcftool_index'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
 
   input:
     tuple val(pool_id), path(vireo_gt_vcf)
@@ -37,7 +37,7 @@ process VIREO_GT_FIX_HEADER
   //}
 
   label 'vireo_gt_fix_header'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
 
   input:
     tuple val(pool_id), path(vireo_gt_vcf)
@@ -108,7 +108,7 @@ process GT_MATCH_POOL_AGAINST_PANEL
   //}
 
   label 'gtcheck'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
 
   input:
     tuple val(pool_id), path(vireo_gt_vcf), path(vireo_gt_tbi), val(panel_id), path(ref_gt_vcf), path(ref_gt_csi)
@@ -142,7 +142,7 @@ process ASSIGN_DONOR_FROM_PANEL
   // sum gtcheck discrepancy scores from multiple ouputput files of the same panel
   tag "${pool_panel_id}"
   label 'gtcheck_processing'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
   publishDir  path: "${params.results_output}deconvolution/sample_assignment/gtmatch/${pool_id}",
           pattern: "*.csv",
           mode: 'copy',
@@ -205,7 +205,7 @@ process ASSIGN_DONOR_OVERALL
     path "versions.yml", emit: versions
 
   label 'gtcheck_summary'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
 
   script:
   donor_assignment_file = "${pool_id}_gt_donor_assignments.csv"
@@ -247,7 +247,7 @@ process COMBINE_ASSIGN
     path "versions.yml", emit: versions
 
   label 'gtcheck_summary'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
 
   script:
   """

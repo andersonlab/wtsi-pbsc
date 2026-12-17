@@ -1,6 +1,6 @@
 process MOCK_VIREO {
     label 'cellsnp'
-    container 'docker://omarelgarwany/lori-deconv:1'
+    container 'docker://omarelgarwany/lori-deconv:2'
 
     input:
         tuple val(sample_id), path(bam), path(bam_bai), path(barcodes), path(input_vcf)

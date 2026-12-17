@@ -407,3 +407,16 @@ Defaults are from `conf/default_params.conf`. Parameters marked "site-specific" 
 | `sqanti_filter_json` | `sqanti3` | `conf/sqanti_filter.json` | SQANTI3 filter rules. |
 | `sqanti3_num_chunks` | `sqanti3` | `200` | Parallel SQANTI3 jobs. |
 | `pfam_db` | `pfam_annotation_wf` | site-specific | Pfam-A HMM database (`hmmpress`ed). |
+
+## Containers
+
+Containers are set per process, by the `container` line in each module under `modules/`. Images are pulled by Singularity on first use and cached in `--singularity_cachedir`. Processes without a `container` line (IsoQuant, gene database, Pfam annotation, SQANTI3 input splitting and the matrix and publishing helpers) use the software available on the compute node.
+
+| Container | Contents | Used by | Link |
+|---|---|---|---|
+| `omarelgarwany/lori-general:2` | IsoSeq, skera, lima, pbmm2, IsoQuant, samtools, bedtools, Python (pandas, pysam, scanpy) | read processing, deduplication, mapping (`modules/fltnc.nf`, `barcodes.nf`, `pbmm2.nf`) and `RETAG_SPLIT_BAM` | [Docker Hub](https://hub.docker.com/r/omarelgarwany/lori-general/tags?name=2) |
+| `omarelgarwany/lori-deconv:2` | cellsnp-lite, vireoSNP, bcftools, samtools, htslib, Python (pandas, scipy) | deconvolution and donor matching (`modules/deconvolution.nf`, `mock_vireo.nf`, `match_gt.nf`, `matching_barcodes.nf`) and `INDEX_SPLIT_BAM` | [Docker Hub](https://hub.docker.com/r/omarelgarwany/lori-deconv/tags?name=2) |
+| `quay.io/biocontainers/sinto:0.10.1--pyhdfd78af_0` | sinto | `SINTO_FILTERBARCODES` | [Quay.io](https://quay.io/repository/biocontainers/sinto?tab=tags) |
+| `quay.io/biocontainers/sqanti3:6.0.1--hdfd78af_0` | SQANTI3 | `SQANTI3_QC_CHUNK`, `SQANTI3_QC_COMBINE`, `SQANTI3_FILTER` | [Quay.io](https://quay.io/repository/biocontainers/sqanti3?tab=tags) |
+
+The two BioContainers images are pinned by digest in the modules, so the image used never changes even if the tag is rebuilt.

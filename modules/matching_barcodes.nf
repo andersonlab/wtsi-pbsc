@@ -1,6 +1,6 @@
 process MATCH_BARCODES{
   label 'matching_barcodes'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
   publishDir  path: "${params.results_output}deconvolution/sample_assignment/barcode_match/",
           pattern: "combined_barcode_donor_assignments.csv",
           mode: 'copy',
@@ -40,7 +40,7 @@ process MATCH_BARCODES{
 
 process COMBINE_DONOR_ASIGNMENTS{
   label 'combine_donor_asignments'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
   publishDir  path: "${params.results_output}deconvolution/sample_assignment/",
           pattern: "donor_assignment.csv",
           mode: 'copy',
@@ -66,7 +66,7 @@ process COMBINE_DONOR_ASIGNMENTS{
 
 process REPLACE_DONOR_ASIGNMENTS{
   label 'replace_donor_asignments'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
 
   input:
     path(donor_asignment)
@@ -89,7 +89,7 @@ process REPLACE_DONOR_ASIGNMENTS{
 
 process REMOVE_DONOR_ASIGNMENTS{
   label 'remove_donor_asignments'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
 
   input:
     path(donor_asignment)
@@ -112,7 +112,7 @@ process REMOVE_DONOR_ASIGNMENTS{
 
 process EXTRACT_BARCODES{
   label 'extract_barcodes'
-  container 'docker://omarelgarwany/lori-deconv:1'
+  container 'docker://omarelgarwany/lori-deconv:2'
 
   input:
     tuple val(pool_id), val (donor_id), path(vireo_tsv)
